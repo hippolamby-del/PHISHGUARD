@@ -10,7 +10,9 @@ from detector import analyze_url
 from threat_intel import check_url_reputation
 
 
-# ---------------- CONFIGURATION ----------------
+# ==================================================
+# CONFIGURATION
+# ==================================================
 
 DB_PATH = "phishguard.db"
 
@@ -22,10 +24,14 @@ st.set_page_config(
 )
 
 
-# ---------------- DATABASE ----------------
+# ==================================================
+# DATABASE
+# ==================================================
 
 def init_db():
+
     with sqlite3.connect(DB_PATH) as conn:
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS scans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,29 +40,79 @@ def init_db():
                 score INTEGER,
                 risk TEXT,
                 findings TEXT,
-                scanned_at TEXT
+                scanned_at TEXT,
+                intel_status TEXT,
+                is_threat INTEGER,
+                threat_types TEXT,
+                intel_message TEXT
             )
         """)
 
+        # Upgrade existing database safely
 
-def save_scan(url, result):
+        columns = {
+            row[1]
+            for row in conn.execute(
+                "PRAGMA table_info(scans)"
+            ).fetchall()
+        }
+
+        new_columns = {
+            "intel_status": "TEXT",
+            "is_threat": "INTEGER",
+            "threat_types": "TEXT",
+            "intel_message": "TEXT"
+        }
+
+        for column, data_type in new_columns.items():
+
+            if column not in columns:
+
+                conn.execute(
+                    f"ALTER TABLE scans ADD COLUMN {column} {data_type}"
+                )
+
+
+def save_scan(url, result, intel):
+
     with sqlite3.connect(DB_PATH) as conn:
+
         conn.execute("""
-            INSERT INTO scans
-            (url, host, score, risk, findings, scanned_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO scans (
+                url,
+                host,
+                score,
+                risk,
+                findings,
+                scanned_at,
+                intel_status,
+                is_threat,
+                threat_types,
+                intel_message
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             url,
             result["host"],
             result["score"],
             result["risk"],
             json.dumps(result["findings"]),
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            intel["status"],
+            (
+                int(intel["is_threat"])
+                if intel["is_threat"] is not None
+                else None
+            ),
+            json.dumps(intel["threats"]),
+            intel["message"]
         ))
 
 
 def get_scans():
+
     with sqlite3.connect(DB_PATH) as conn:
+
         conn.row_factory = sqlite3.Row
 
         rows = conn.execute(
@@ -66,16 +122,20 @@ def get_scans():
         return [dict(row) for row in rows]
 
 
+# Initialize database
 init_db()
 
 
-# ---------------- RECOMMENDATIONS ----------------
+# ==================================================
+# RECOMMENDATIONS
+# ==================================================
 
 def get_recommendations(risk, findings, is_threat=None):
 
     recommendations = []
 
     if is_threat is True:
+
         recommendations.extend([
             "Do not interact with this URL.",
             "The URL matched a known phishing threat feed.",
@@ -83,6 +143,7 @@ def get_recommendations(risk, findings, is_threat=None):
         ])
 
     if risk == "High":
+
         recommendations.extend([
             "Avoid downloading files from this URL.",
             "Verify the website through its official domain.",
@@ -90,6 +151,7 @@ def get_recommendations(risk, findings, is_threat=None):
         ])
 
     elif risk == "Medium":
+
         recommendations.extend([
             "Check the website domain carefully.",
             "Verify the URL before entering personal information.",
@@ -97,6 +159,7 @@ def get_recommendations(risk, findings, is_threat=None):
         ])
 
     else:
+
         recommendations.extend([
             "No common warning signs were detected.",
             "Still verify the website address.",
@@ -106,7 +169,9 @@ def get_recommendations(risk, findings, is_threat=None):
     return list(dict.fromkeys(recommendations))
 
 
-# ---------------- DESIGN ----------------
+# ==================================================
+# DESIGN
+# ==================================================
 
 st.markdown("""
 <style>
@@ -143,10 +208,15 @@ div[data-testid="stMetric"] {
 """, unsafe_allow_html=True)
 
 
-# ---------------- SIDEBAR ----------------
+# ==================================================
+# SIDEBAR
+# ==================================================
 
 st.sidebar.title("🛡️ PHISHGUARD")
-st.sidebar.caption("Security Intelligence Platform")
+
+st.sidebar.caption(
+    "Security Intelligence Platform"
+)
 
 page = st.sidebar.radio(
     "NAVIGATION",
@@ -160,12 +230,16 @@ page = st.sidebar.radio(
 
 st.sidebar.markdown("---")
 
-st.sidebar.caption("PHISHGUARD V4 | Defensive Security")
+st.sidebar.caption(
+    "PHISHGUARD V4 | Defensive Security"
+)
 
 scans = get_scans()
 
 
-# ---------------- DASHBOARD ----------------
+# ==================================================
+# DASHBOARD
+# ==================================================
 
 if page == "Dashboard":
 
@@ -181,6 +255,11 @@ if page == "Dashboard":
     medium = sum(s["risk"] == "Medium" for s in scans)
     high = sum(s["risk"] == "High" for s in scans)
 
+    detected = sum(
+        s["is_threat"] == 1
+        for s in scans
+    )
+
     st.markdown("### Security Overview")
 
     c1, c2, c3, c4 = st.columns(4)
@@ -189,6 +268,22 @@ if page == "Dashboard":
     c2.metric("Low Risk", low)
     c3.metric("Medium Risk", medium)
     c4.metric("High Risk", high)
+
+    st.markdown("---")
+
+    st.subheader("Threat Intelligence Overview")
+
+    c1, c2 = st.columns(2)
+
+    c1.metric(
+        "Known Threat Matches",
+        detected
+    )
+
+    c2.metric(
+        "Stored Scan Records",
+        total
+    )
 
     st.markdown("---")
 
@@ -219,7 +314,8 @@ if page == "Dashboard":
                 "Date": s["scanned_at"],
                 "Domain": s["host"],
                 "Score": f'{s["score"]}/100',
-                "Risk": s["risk"]
+                "Risk": s["risk"],
+                "OpenPhish": s["intel_status"]
             }
             for s in scans[:5]
         ]
@@ -231,10 +327,14 @@ if page == "Dashboard":
 
     else:
 
-        st.info("Your scan history will appear here.")
+        st.info(
+            "Your scan history will appear here."
+        )
 
 
-# ---------------- URL SCANNER ----------------
+# ==================================================
+# URL SCANNER
+# ==================================================
 
 elif page == "URL Scanner":
 
@@ -261,7 +361,9 @@ elif page == "URL Scanner":
 
         if not url.strip():
 
-            st.warning("Please enter a URL first.")
+            st.warning(
+                "Please enter a URL first."
+            )
 
         else:
 
@@ -271,7 +373,7 @@ elif page == "URL Scanner":
 
                 result = analyze_url(url)
 
-                # Layer 2: OpenPhish Intelligence
+                # Layer 2: Threat Intelligence
 
                 intel_result = {
                     "status": "Not Checked",
@@ -288,11 +390,15 @@ elif page == "URL Scanner":
 
                         intel_result = check_url_reputation(url)
 
-                # Save scan
+                # Save both results
 
-                save_scan(url, result)
+                save_scan(
+                    url,
+                    result,
+                    intel_result
+                )
 
-                # Store results
+                # Store current scan
 
                 st.session_state["last_result"] = {
                     "url": url,
@@ -309,7 +415,7 @@ elif page == "URL Scanner":
 
                 st.exception(error)
 
-    # ---------------- DISPLAY RESULTS ----------------
+    # DISPLAY RESULTS
 
     if "last_result" in st.session_state:
 
@@ -354,11 +460,13 @@ elif page == "URL Scanner":
 
             st.success("LOW RISK")
 
-        # ---------------- THREAT INTELLIGENCE ----------------
+        # OPENPHISH
 
         st.markdown("---")
 
-        st.subheader("🌐 OpenPhish Threat Intelligence")
+        st.subheader(
+            "🌐 OpenPhish Threat Intelligence"
+        )
 
         st.write(
             "**Status:**",
@@ -373,7 +481,7 @@ elif page == "URL Scanner":
         if intel["is_threat"] is True:
 
             st.error(
-                "Known phishing URL detected by OpenPhish!"
+                "Known phishing URL detected!"
             )
 
         elif intel["is_threat"] is False:
@@ -385,7 +493,7 @@ elif page == "URL Scanner":
         else:
 
             st.warning(
-                "Threat intelligence check was unavailable or skipped."
+                "Threat intelligence check unavailable or skipped."
             )
 
         if intel["threats"]:
@@ -395,7 +503,7 @@ elif page == "URL Scanner":
                 ", ".join(intel["threats"])
             )
 
-        # ---------------- SECURITY FINDINGS ----------------
+        # SECURITY FINDINGS
 
         st.markdown("---")
 
@@ -413,11 +521,13 @@ elif page == "URL Scanner":
                 "No common warning signs were detected."
             )
 
-        # ---------------- RECOMMENDATIONS ----------------
+        # RECOMMENDATIONS
 
         st.markdown("---")
 
-        st.subheader("🛡️ Security Recommendations")
+        st.subheader(
+            "🛡️ Security Recommendations"
+        )
 
         recommendations = get_recommendations(
             result["risk"],
@@ -427,13 +537,18 @@ elif page == "URL Scanner":
 
         for recommendation in recommendations:
 
-            st.write("•", recommendation)
+            st.write(
+                "•",
+                recommendation
+            )
 
-        # ---------------- DETAILED REPORT ----------------
+        # DETAILED REPORT
 
         st.markdown("---")
 
-        st.subheader("📄 Detailed Scan Report")
+        st.subheader(
+            "📄 Detailed Scan Report"
+        )
 
         detailed_report = {
             "project": "PHISHGUARD",
@@ -467,42 +582,56 @@ elif page == "URL Scanner":
         )
 
         st.caption(
-            "PHISHGUARD uses experimental detection methods. "
-            "A low score or absence from OpenPhish does not "
-            "guarantee website safety."
+            "A low score or absence from OpenPhish "
+            "does not guarantee website safety."
         )
 
 
-# ---------------- SCAN HISTORY ----------------
+# ==================================================
+# SCAN HISTORY
+# ==================================================
 
 elif page == "Scan History":
 
     st.title("📋 Scan History")
 
     st.caption(
-        "Previously analyzed URLs"
+        "Previously analyzed URLs and threat intelligence results."
     )
 
     if scans:
 
-        history = [
-            {
+        history = []
+
+        for s in scans:
+
+            if s["is_threat"] == 1:
+                threat_status = "Yes"
+
+            elif s["is_threat"] == 0:
+                threat_status = "No"
+
+            else:
+                threat_status = "Not Checked"
+
+            history.append({
                 "ID": s["id"],
                 "URL": s["url"],
                 "Domain": s["host"],
                 "Score": s["score"],
                 "Risk": s["risk"],
+                "OpenPhish": s["intel_status"],
+                "Threat Detected": threat_status,
+                "Threat Types": s["threat_types"],
                 "Date": s["scanned_at"]
-            }
-            for s in scans
-        ]
+            })
 
         st.dataframe(
             history,
             use_container_width=True
         )
 
-        # CSV Export
+        # CSV EXPORT
 
         output = io.StringIO()
 
@@ -514,6 +643,9 @@ elif page == "Scan History":
                 "Domain",
                 "Score",
                 "Risk",
+                "OpenPhish",
+                "Threat Detected",
+                "Threat Types",
                 "Date"
             ]
         )
@@ -537,7 +669,9 @@ elif page == "Scan History":
         )
 
 
-# ---------------- ABOUT ----------------
+# ==================================================
+# ABOUT
+# ==================================================
 
 elif page == "About":
 
@@ -564,7 +698,7 @@ elif page == "About":
     - Suspicious Domain Detection
     - Threat Intelligence Integration
     - Security Findings
-    - Scan History
+    - SQLite Scan History
     - JSON Report Export
     - CSV History Export
     """)
