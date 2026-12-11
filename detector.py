@@ -26,8 +26,16 @@ BRAND_DOMAINS = {
 }
 
 
+def get_risk_level(score):
+    if score >= 60:
+        return "High"
+    elif score >= 25:
+        return "Medium"
+    return "Low"
+
+
 def analyze_url(url: str) -> dict:
-    """Analyze a URL using defensive heuristic indicators."""
+    """Defensive heuristic URL analysis."""
 
     url = url.strip()
 
@@ -50,7 +58,7 @@ def analyze_url(url: str) -> dict:
         result.update({
             "score": 100,
             "risk": "High",
-            "findings": ["URL exceeds the supported length."]
+            "findings": ["URL exceeds supported length."]
         })
         return result
 
@@ -61,16 +69,16 @@ def analyze_url(url: str) -> dict:
         parsed = urlparse(url)
 
         if parsed.scheme.lower() not in {"http", "https"}:
-            raise ValueError("Unsupported URL scheme.")
+            raise ValueError()
 
         if not parsed.hostname:
-            raise ValueError("Missing hostname.")
+            raise ValueError()
 
         host = parsed.hostname.lower().rstrip(".")
         host = host.encode("idna").decode("ascii")
 
         if not host or any(c.isspace() for c in host):
-            raise ValueError("Invalid hostname.")
+            raise ValueError()
 
     except (ValueError, UnicodeError):
         result.update({
@@ -87,31 +95,38 @@ def analyze_url(url: str) -> dict:
 
     def add_finding(message, points):
         nonlocal score
-        findings.append(message)
-        score += points
+
+        if message not in findings:
+            findings.append(message)
+            score += points
 
     # IP address detection
     try:
         ipaddress.ip_address(host)
+
         add_finding(
             "URL uses an IP address instead of a domain.",
             25
         )
+
     except ValueError:
         pass
 
-    # HTTPS check
+    # HTTPS detection
     if parsed.scheme.lower() != "https":
-        add_finding("URL does not use HTTPS.", 10)
+        add_finding(
+            "URL does not use HTTPS.",
+            10
+        )
 
-    # User information in URL
+    # Embedded credentials
     if parsed.username is not None or parsed.password is not None:
         add_finding(
             "URL contains embedded user information.",
             25
         )
 
-    # Punycode detection
+    # Punycode
     if "xn--" in host:
         add_finding(
             "Domain contains encoded international characters.",
@@ -120,15 +135,26 @@ def analyze_url(url: str) -> dict:
 
     # Hostname length
     if len(host) > 50:
-        add_finding("Hostname is unusually long.", 15)
+        add_finding(
+            "Hostname is unusually long.",
+            15
+        )
 
     # Excessive subdomains
-    if len(host.split(".")) > 4:
-        add_finding("Domain contains many subdomains.", 10)
+    labels = host.split(".")
+
+    if len(labels) > 4:
+        add_finding(
+            "Domain contains many subdomains.",
+            10
+        )
 
     # URL shortener
     if host in URL_SHORTENERS:
-        add_finding("URL uses a shortening service.", 15)
+        add_finding(
+            "URL uses a shortening service.",
+            15
+        )
 
     # Suspicious keywords
     text_to_check = (
@@ -136,7 +162,8 @@ def analyze_url(url: str) -> dict:
     ).lower()
 
     matches = sorted(
-        keyword for keyword in SUSPICIOUS_KEYWORDS
+        keyword
+        for keyword in SUSPICIOUS_KEYWORDS
         if keyword in text_to_check
     )
 
@@ -147,9 +174,14 @@ def analyze_url(url: str) -> dict:
             min(len(matches) * 5, 20)
         )
 
-    # Brand impersonation indicators
+    # Brand impersonation detection
     for brand, official_domain in BRAND_DOMAINS.items():
-        if brand in host:
+
+        domain_labels = host.split(".")
+        brand_label = brand.lower()
+
+        if brand_label in domain_labels:
+
             is_official = (
                 host == official_domain
                 or host.endswith("." + official_domain)
@@ -159,18 +191,15 @@ def analyze_url(url: str) -> dict:
                 add_finding(
                     f"{brand.title()} name appears in a "
                     "domain that is not its official domain.",
-                    35
+                    45
                 )
+
             break
 
+    # Final score
     score = min(score, 100)
 
-    if score >= 50:
-        risk = "High"
-    elif score >= 25:
-        risk = "Medium"
-    else:
-        risk = "Low"
+    risk = get_risk_level(score)
 
     if not findings:
         findings.append(
