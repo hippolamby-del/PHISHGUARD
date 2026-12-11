@@ -1,67 +1,104 @@
+🛡️ PHISHGUARD
 
-# 🛡️ PHISHGUARD
+Intelligent Phishing Detection & URL Risk Analysis
 
-### Intelligent Phishing Detection & URL Risk Analysis
+PHISHGUARD is an open-source cybersecurity application designed to analyze URLs and identify potential phishing indicators using rule-based security analysis.
 
-PHISHGUARD is an open-source cybersecurity project designed to help users identify suspicious URLs and potential phishing attempts through lightweight security analysis.
+The system evaluates suspicious URL characteristics, assigns a risk score, and presents clear security findings to help users understand potential threats.
 
-## 🚀 Features
+🎯 Project Objectives
 
-- URL risk scoring
-- Suspicious URL pattern analysis
-- PayPal impersonation indicators
-- Detection of suspicious keywords
-- Security findings with explanations
-- Simple and interactive web interface
+* Identify common phishing indicators in URLs.
+* Analyze suspicious domain characteristics.
+* Calculate a URL risk score.
+* Provide understandable security findings.
+* Promote cybersecurity awareness.
 
-## 🛠️ Technologies
+🚀 Features
 
-- Python
-- Streamlit
-- URL Parsing
-- Cybersecurity Heuristics
+* URL Risk Scoring: Calculates a score from 0 to 100.
+* HTTPS Analysis: Checks whether a URL uses HTTPS.
+* IP Address Detection: Identifies URLs that use IP addresses instead of domain names.
+* Punycode Detection: Identifies encoded international domain names.
+* URL Shortener Detection: Recognizes selected URL shortening services.
+* Suspicious Keyword Analysis: Checks for potentially suspicious words.
+* Brand Impersonation Indicators: Identifies selected brand names in non-official domains.
+* Security Findings: Explains the indicators detected during analysis.
 
-## 📂 Project Structure
+⚙️ Risk Classification
 
-```text
+Risk Score	Risk Level
+0–24	Low
+25–49	Medium
+50–100	High
+
+These thresholds represent heuristic classifications, not verified probabilities of malicious activity.
+
+🛠️ Technologies
+
+* Python
+* Streamlit
+* SQLite (if enabled)
+* URL Parsing
+* IP Address Validation
+* Regular Expressions
+* Rule-Based Security Analysis
+
+📂 Project Structure
+
 PHISHGUARD/
 ├── app.py
 ├── detector.py
 ├── requirements.txt
-└── README.md
-```
+├── README.md
+└── LICENSE
 
-## ⚙️ Installation
+💻 Installation
 
-Clone the repository:
+1. Clone the Repository
 
-```bash
-git clone https://github.com/YOUR_USERNAME/PHISHGUARD.git
+git clone https://github.com/hippolamby-del/PHISHGUARD.git
+
+2. Navigate to the Project Directory
+
 cd PHISHGUARD
-```
 
-Install dependencies:
+3. Install Dependencies
 
-```bash
-pip install -r requirements.txt
-```
+python -m pip install -r requirements.txt
 
-Run the application:
+4. Run the Application
 
-```bash
-streamlit run app.py
-```
+python -m streamlit run app.py
 
-## ⚠️ Disclaimer
+🔍 How It Works
+
+1. The user enters a URL.
+2. PHISHGUARD parses the URL.
+3. The detection engine checks selected security indicators.
+4. The system calculates a risk score.
+5. The application displays the risk classification and findings.
+
+⚠️ Disclaimer
 
 PHISHGUARD is an educational cybersecurity project.
-Its heuristic analysis is not guaranteed to identify all phishing URLs.
-A low risk score does not guarantee that a website is safe.
 
-## 📌 Project Status
+It uses heuristic-based analysis and does not guarantee the detection of all phishing attempts.
 
-Currently under active development.
+A low risk score does not guarantee that a website is safe. Users should verify websites through trusted security sources.
 
-## 👨‍💻 Author
+📌 Project Status
 
-Independent cybersecurity developer.
+Under Active Development
+
+New detection capabilities and application improvements are planned.
+
+📄 License
+
+This project is licensed under the MIT License.
+
+👨‍💻 Author
+
+PHISHGUARD Development Project
+
+GitHub: https://github.com/hippolamby-del/PHISHGUARD
