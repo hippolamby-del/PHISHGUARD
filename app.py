@@ -5,52 +5,139 @@ from detector import analyze_url
 st.set_page_config(
     page_title="PHISHGUARD",
     page_icon="🛡️",
-    layout="centered"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
-
-st.title("🛡️ PHISHGUARD")
-st.subheader("Intelligent Phishing Detection")
-st.caption("Defensive URL analysis and security awareness")
 
 st.markdown("""
-Analyze suspicious URLs using basic security indicators.
-This tool does not guarantee that a website is safe.
-""")
+<style>
+.stApp {
+    background: #0b1120;
+    color: #e2e8f0;
+}
+[data-testid="stSidebar"] {
+    background: #111827;
+}
+h1, h2, h3 {
+    color: #38bdf8 !important;
+}
+div[data-testid="stMetric"] {
+    background: #172338;
+    border: 1px solid #263b56;
+    padding: 18px;
+    border-radius: 12px;
+}
+.stButton button {
+    background: #087e8b;
+    color: white;
+    border-radius: 9px;
+    border: none;
+    font-weight: bold;
+}
+.stTextInput input {
+    background: #172338;
+    color: white;
+}
+</style>
+""", unsafe_allow_html=True)
 
-url = st.text_input(
-    "Enter a URL to analyze",
-    placeholder="https://example.com"
+st.sidebar.title("🛡️ PHISHGUARD")
+st.sidebar.caption("Security Intelligence Platform")
+
+page = st.sidebar.radio(
+    "NAVIGATION",
+    ["Dashboard", "URL Scanner", "About"]
 )
 
-if st.button("Analyze URL", use_container_width=True):
-    if not url.strip():
-        st.warning("Please enter a URL first.")
-    else:
-        result = analyze_url(url)
+st.sidebar.markdown("---")
+st.sidebar.caption("PHISHGUARD V2 | Defensive Security")
 
-        st.markdown("---")
-        st.subheader("Analysis Results")
+if page == "Dashboard":
+    st.title("🛡️ Security Dashboard")
+    st.caption("Intelligent Phishing Detection Platform")
 
-        st.metric("Risk Score", f'{result["score"]}/100')
+    col1, col2 = st.columns(2)
 
-        if result["risk"] == "High":
-            st.error("High Risk")
-        elif result["risk"] == "Medium":
-            st.warning("Medium Risk")
+    with col1:
+        st.metric("Platform", "ACTIVE")
+
+    with col2:
+        st.metric("Detection Engine", "READY")
+
+    st.info(
+        "Welcome to PHISHGUARD. "
+        "Use URL Scanner to analyze a website."
+    )
+
+elif page == "URL Scanner":
+    st.title("🔍 URL Scanner")
+    st.caption("Analyze URLs using defensive security indicators.")
+
+    url = st.text_input(
+        "Enter a URL to analyze",
+        placeholder="https://example.com"
+    )
+
+    if st.button("Analyze URL", use_container_width=True):
+        if not url.strip():
+            st.warning("Please enter a URL first.")
+
         else:
-            st.success("Low Risk")
+            try:
+                result = analyze_url(url)
 
-        st.write("**Domain:**", result["host"])
+                st.markdown("---")
+                st.subheader("Analysis Results")
 
-        st.write("### Security Findings")
+                st.metric(
+                    "Risk Score",
+                    f'{result["score"]}/100'
+                )
 
-        for finding in result["findings"]:
-            st.write("⚠️", finding)
+                risk = result["risk"]
 
-        st.caption(
-            "PHISHGUARD is an experimental tool. "
-            "A low score does not guarantee website safety."
-        )
+                if risk == "High":
+                    st.error("HIGH RISK")
+                elif risk == "Medium":
+                    st.warning("MEDIUM RISK")
+                else:
+                    st.success("LOW RISK")
 
-st.markdown("---")
-st.caption("PHISHGUARD | Open-source cybersecurity project")
+                st.write("**Domain:**", result["host"])
+
+                st.subheader("Security Findings")
+
+                findings = result.get("findings", [])
+
+                if findings:
+                    for finding in findings:
+                        st.write("⚠️", finding)
+                else:
+                    st.success("No suspicious indicators detected.")
+
+                st.caption(
+                    "An experimental assessment only. "
+                    "Low risk does not guarantee website safety."
+                )
+
+            except Exception:
+                st.error(
+                    "Analysis failed. Check the detector module "
+                    "and URL format."
+                )
+
+elif page == "About":
+    st.title("About PHISHGUARD")
+
+    st.write("""
+    PHISHGUARD is an experimental cybersecurity project
+    designed to identify suspicious URL indicators.
+
+    **Technology Stack**
+    - Python
+    - Streamlit
+    - Defensive URL Analysis
+    - Git and GitHub
+    """)
+
+    st.info("Developed as a cybersecurity educational project.")
