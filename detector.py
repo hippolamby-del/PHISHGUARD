@@ -74,7 +74,7 @@ def analyze_url(url: str) -> dict:
         if not parsed.hostname:
             raise ValueError("Missing hostname")
 
-        # Validate port if present
+        # Validate port
         _ = parsed.port
 
         host = parsed.hostname.lower().rstrip(".")
@@ -82,6 +82,27 @@ def analyze_url(url: str) -> dict:
 
         if not host or any(c.isspace() for c in host):
             raise ValueError("Invalid hostname")
+
+        # Validate hostname structure
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            labels = host.split(".")
+
+            if (
+                len(host) > 253
+                or len(labels) < 2
+                or any(
+                    not label
+                    or len(label) > 63
+                    or not re.fullmatch(
+                        r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?",
+                        label
+                    )
+                    for label in labels
+                )
+            ):
+                raise ValueError("Invalid hostname structure")
 
     except (ValueError, UnicodeError):
         return {
@@ -171,14 +192,17 @@ def analyze_url(url: str) -> dict:
         keyword
         for keyword in SUSPICIOUS_KEYWORDS
         if re.search(
-            r"(^|[^a-z0-9])" + re.escape(keyword) + r"([^a-z0-9]|$)",
+            r"(^|[^a-z0-9])"
+            + re.escape(keyword)
+            + r"([^a-z0-9]|$)",
             text_to_check
         )
     )
 
     if matches:
         add_finding(
-            "Suspicious keywords detected: " + ", ".join(matches),
+            "Suspicious keywords detected: "
+            + ", ".join(matches),
             min(len(matches) * 5, 20)
         )
 
