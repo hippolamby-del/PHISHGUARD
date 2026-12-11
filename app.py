@@ -4,8 +4,13 @@ import sqlite3
 import json
 import csv
 import io
+
 from datetime import datetime
 from detector import analyze_url
+from threat_intel import check_url_reputation
+
+
+# ---------------- CONFIGURATION ----------------
 
 DB_PATH = "phishguard.db"
 
@@ -15,6 +20,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
 
 # ---------------- DATABASE ----------------
 
@@ -52,61 +58,79 @@ def save_scan(url, result):
 def get_scans():
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
+
         rows = conn.execute(
             "SELECT * FROM scans ORDER BY id DESC"
         ).fetchall()
+
         return [dict(row) for row in rows]
 
 
 init_db()
 
+
 # ---------------- RECOMMENDATIONS ----------------
 
-def get_recommendations(risk, findings):
+def get_recommendations(risk, findings, is_threat=None):
+
+    recommendations = []
+
+    if is_threat is True:
+        recommendations.extend([
+            "Do not interact with this URL.",
+            "The URL matched a known phishing threat feed.",
+            "Do not enter passwords or personal information."
+        ])
 
     if risk == "High":
-        return [
-            "Do not enter passwords or personal information.",
+        recommendations.extend([
             "Avoid downloading files from this URL.",
             "Verify the website through its official domain.",
             "Do not trust links received from unknown sources."
-        ]
+        ])
 
-    if risk == "Medium":
-        return [
+    elif risk == "Medium":
+        recommendations.extend([
             "Check the website domain carefully.",
             "Verify the URL before entering personal information.",
-            "Avoid opening unexpected links.",
             "Use the official website when possible."
-        ]
+        ])
 
-    return [
-        "No common warning signs were detected.",
-        "Still verify the website address.",
-        "A low score does not guarantee website safety."
-    ]
+    else:
+        recommendations.extend([
+            "No common warning signs were detected.",
+            "Still verify the website address.",
+            "A low score does not guarantee website safety."
+        ])
+
+    return list(dict.fromkeys(recommendations))
 
 
 # ---------------- DESIGN ----------------
 
 st.markdown("""
 <style>
+
 .stApp {
     background: #0b1120;
     color: #e2e8f0;
 }
+
 [data-testid="stSidebar"] {
     background: #111827;
 }
+
 h1, h2, h3 {
     color: #38bdf8 !important;
 }
+
 div[data-testid="stMetric"] {
     background: #172338;
     border: 1px solid #263b56;
     padding: 18px;
     border-radius: 12px;
 }
+
 .stButton button {
     background: #087e8b;
     color: white;
@@ -114,6 +138,7 @@ div[data-testid="stMetric"] {
     border: none;
     font-weight: bold;
 }
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -134,7 +159,8 @@ page = st.sidebar.radio(
 )
 
 st.sidebar.markdown("---")
-st.sidebar.caption("PHISHGUARD V3 | Defensive Security")
+
+st.sidebar.caption("PHISHGUARD V4 | Defensive Security")
 
 scans = get_scans()
 
@@ -144,9 +170,13 @@ scans = get_scans()
 if page == "Dashboard":
 
     st.title("🛡️ Security Dashboard")
-    st.caption("Phishing Detection & URL Risk Intelligence")
+
+    st.caption(
+        "Phishing Detection & URL Risk Intelligence"
+    )
 
     total = len(scans)
+
     low = sum(s["risk"] == "Low" for s in scans)
     medium = sum(s["risk"] == "Medium" for s in scans)
     high = sum(s["risk"] == "High" for s in scans)
@@ -161,9 +191,11 @@ if page == "Dashboard":
     c4.metric("High Risk", high)
 
     st.markdown("---")
+
     st.subheader("Risk Distribution")
 
     if total:
+
         st.bar_chart({
             "Scans": {
                 "Low": low,
@@ -171,13 +203,17 @@ if page == "Dashboard":
                 "High": high
             }
         })
+
     else:
+
         st.info("No scans recorded yet.")
 
     st.markdown("---")
+
     st.subheader("Recent Scans")
 
     if scans:
+
         recent = [
             {
                 "Date": s["scanned_at"],
@@ -188,8 +224,13 @@ if page == "Dashboard":
             for s in scans[:5]
         ]
 
-        st.dataframe(recent, use_container_width=True)
+        st.dataframe(
+            recent,
+            use_container_width=True
+        )
+
     else:
+
         st.info("Your scan history will appear here.")
 
 
@@ -198,93 +239,217 @@ if page == "Dashboard":
 elif page == "URL Scanner":
 
     st.title("🔍 URL Scanner")
-    st.caption("Analyze suspicious URLs using security indicators.")
+
+    st.caption(
+        "Analyze suspicious URLs using multiple security layers."
+    )
 
     url = st.text_input(
         "Enter a URL to analyze",
         placeholder="https://example.com"
     )
 
-    if st.button("Analyze URL", use_container_width=True):
+    check_openphish = st.checkbox(
+        "Enable OpenPhish Threat Intelligence",
+        value=True
+    )
+
+    if st.button(
+        "Analyze URL",
+        use_container_width=True
+    ):
 
         if not url.strip():
+
             st.warning("Please enter a URL first.")
 
         else:
+
             try:
+
+                # Layer 1: Rule-Based Detection
+
                 result = analyze_url(url)
 
+                # Layer 2: OpenPhish Intelligence
+
+                intel_result = {
+                    "status": "Not Checked",
+                    "is_threat": None,
+                    "threats": [],
+                    "message": "OpenPhish check was not enabled."
+                }
+
+                if check_openphish:
+
+                    with st.spinner(
+                        "Checking OpenPhish threat intelligence..."
+                    ):
+
+                        intel_result = check_url_reputation(url)
+
+                # Save scan
+
                 save_scan(url, result)
+
+                # Store results
 
                 st.session_state["last_result"] = {
                     "url": url,
                     "result": result,
+                    "intel": intel_result,
                     "scanned_at": datetime.now().strftime(
                         "%Y-%m-%d %H:%M:%S"
                     )
                 }
 
             except Exception as error:
+
                 st.error("Analysis failed.")
+
                 st.exception(error)
 
-    # Display latest result
+    # ---------------- DISPLAY RESULTS ----------------
+
     if "last_result" in st.session_state:
 
         report = st.session_state["last_result"]
+
         result = report["result"]
 
+        intel = report["intel"]
+
         st.markdown("---")
-        st.subheader("Analysis Results")
+
+        st.subheader("📊 Analysis Results")
 
         c1, c2, c3 = st.columns(3)
 
-        c1.metric("Risk Score", f'{result["score"]}/100')
-        c2.metric("Risk Classification", result["risk"])
-        c3.metric("Domain", result["host"])
+        c1.metric(
+            "Risk Score",
+            f'{result["score"]}/100'
+        )
+
+        c2.metric(
+            "Risk Classification",
+            result["risk"]
+        )
+
+        c3.metric(
+            "Domain",
+            result["host"]
+        )
+
+        # Risk Classification
 
         if result["risk"] == "High":
+
             st.error("HIGH RISK")
+
         elif result["risk"] == "Medium":
+
             st.warning("MEDIUM RISK")
+
         else:
+
             st.success("LOW RISK")
 
-        # Security findings
+        # ---------------- THREAT INTELLIGENCE ----------------
+
         st.markdown("---")
+
+        st.subheader("🌐 OpenPhish Threat Intelligence")
+
+        st.write(
+            "**Status:**",
+            intel["status"]
+        )
+
+        st.write(
+            "**Details:**",
+            intel["message"]
+        )
+
+        if intel["is_threat"] is True:
+
+            st.error(
+                "Known phishing URL detected by OpenPhish!"
+            )
+
+        elif intel["is_threat"] is False:
+
+            st.success(
+                "URL not found in the current OpenPhish feed."
+            )
+
+        else:
+
+            st.warning(
+                "Threat intelligence check was unavailable or skipped."
+            )
+
+        if intel["threats"]:
+
+            st.write(
+                "**Threat Types:**",
+                ", ".join(intel["threats"])
+            )
+
+        # ---------------- SECURITY FINDINGS ----------------
+
+        st.markdown("---")
+
         st.subheader("🔎 Security Findings")
 
-        for finding in result["findings"]:
-            st.warning(finding)
+        if result["findings"]:
 
-        # Recommendations
+            for finding in result["findings"]:
+
+                st.warning(finding)
+
+        else:
+
+            st.info(
+                "No common warning signs were detected."
+            )
+
+        # ---------------- RECOMMENDATIONS ----------------
+
         st.markdown("---")
+
         st.subheader("🛡️ Security Recommendations")
 
         recommendations = get_recommendations(
             result["risk"],
-            result["findings"]
+            result["findings"],
+            intel["is_threat"]
         )
 
         for recommendation in recommendations:
+
             st.write("•", recommendation)
 
-        # Detailed report
+        # ---------------- DETAILED REPORT ----------------
+
         st.markdown("---")
+
         st.subheader("📄 Detailed Scan Report")
 
         detailed_report = {
             "project": "PHISHGUARD",
+            "version": "4.0",
             "scan_time": report["scanned_at"],
             "url": report["url"],
             "domain": result["host"],
             "risk_score": result["score"],
             "risk_level": result["risk"],
             "security_findings": result["findings"],
+            "threat_intelligence": intel,
             "recommendations": recommendations
         }
 
-        with st.expander("View full report"):
+        with st.expander("View Full Report"):
+
             st.json(detailed_report)
 
         report_json = json.dumps(
@@ -294,7 +459,7 @@ elif page == "URL Scanner":
         )
 
         st.download_button(
-            "Download Detailed Report (JSON)",
+            "📥 Download Detailed Report (JSON)",
             data=report_json,
             file_name="phishguard_report.json",
             mime="application/json",
@@ -302,8 +467,9 @@ elif page == "URL Scanner":
         )
 
         st.caption(
-            "Experimental heuristic analysis. "
-            "A low score does not guarantee website safety."
+            "PHISHGUARD uses experimental detection methods. "
+            "A low score or absence from OpenPhish does not "
+            "guarantee website safety."
         )
 
 
@@ -312,7 +478,10 @@ elif page == "URL Scanner":
 elif page == "Scan History":
 
     st.title("📋 Scan History")
-    st.caption("Previously analyzed URLs")
+
+    st.caption(
+        "Previously analyzed URLs"
+    )
 
     if scans:
 
@@ -328,20 +497,29 @@ elif page == "Scan History":
             for s in scans
         ]
 
-        st.dataframe(history, use_container_width=True)
+        st.dataframe(
+            history,
+            use_container_width=True
+        )
 
         # CSV Export
+
         output = io.StringIO()
 
         writer = csv.DictWriter(
             output,
             fieldnames=[
-                "ID", "URL", "Domain",
-                "Score", "Risk", "Date"
+                "ID",
+                "URL",
+                "Domain",
+                "Score",
+                "Risk",
+                "Date"
             ]
         )
 
         writer.writeheader()
+
         writer.writerows(history)
 
         st.download_button(
@@ -353,7 +531,10 @@ elif page == "Scan History":
         )
 
     else:
-        st.info("No scan history available yet.")
+
+        st.info(
+            "No scan history available yet."
+        )
 
 
 # ---------------- ABOUT ----------------
@@ -372,12 +553,16 @@ elif page == "About":
     - Streamlit
     - SQLite
     - Rule-Based URL Analysis
+    - OpenPhish Threat Intelligence
+    - JSON Reporting
+    - CSV Export
     - Git and GitHub
 
     **Main Features**
 
     - URL Risk Analysis
     - Suspicious Domain Detection
+    - Threat Intelligence Integration
     - Security Findings
     - Scan History
     - JSON Report Export
