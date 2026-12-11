@@ -37,8 +37,6 @@ def get_risk_level(score):
 def analyze_url(url: str) -> dict:
     """Defensive heuristic URL analysis."""
 
-    url = url.strip()
-
     result = {
         "score": 0,
         "risk": "Low",
@@ -46,21 +44,23 @@ def analyze_url(url: str) -> dict:
         "findings": []
     }
 
-    if not url:
-        result.update({
+    if not isinstance(url, str) or not url.strip():
+        return {
             "score": 100,
             "risk": "High",
-            "findings": ["No URL was provided."]
-        })
-        return result
+            "host": "",
+            "findings": ["No valid URL was provided."]
+        }
+
+    url = url.strip()
 
     if len(url) > 2048:
-        result.update({
+        return {
             "score": 100,
             "risk": "High",
+            "host": "",
             "findings": ["URL exceeds supported length."]
-        })
-        return result
+        }
 
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
         url = "https://" + url
@@ -69,24 +69,27 @@ def analyze_url(url: str) -> dict:
         parsed = urlparse(url)
 
         if parsed.scheme.lower() not in {"http", "https"}:
-            raise ValueError()
+            raise ValueError("Unsupported scheme")
 
         if not parsed.hostname:
-            raise ValueError()
+            raise ValueError("Missing hostname")
+
+        # Validate port if present
+        _ = parsed.port
 
         host = parsed.hostname.lower().rstrip(".")
         host = host.encode("idna").decode("ascii")
 
         if not host or any(c.isspace() for c in host):
-            raise ValueError()
+            raise ValueError("Invalid hostname")
 
     except (ValueError, UnicodeError):
-        result.update({
+        return {
             "score": 100,
             "risk": "High",
+            "host": "",
             "findings": ["Invalid or unsupported URL."]
-        })
-        return result
+        }
 
     result["host"] = host
 
@@ -100,7 +103,7 @@ def analyze_url(url: str) -> dict:
             findings.append(message)
             score += points
 
-    # IP address detection
+    # 1. IP address detection
     try:
         ipaddress.ip_address(host)
 
@@ -112,35 +115,35 @@ def analyze_url(url: str) -> dict:
     except ValueError:
         pass
 
-    # HTTPS detection
+    # 2. HTTPS detection
     if parsed.scheme.lower() != "https":
         add_finding(
             "URL does not use HTTPS.",
             10
         )
 
-    # Embedded credentials
+    # 3. Embedded credentials
     if parsed.username is not None or parsed.password is not None:
         add_finding(
             "URL contains embedded user information.",
             25
         )
 
-    # Punycode
+    # 4. Punycode detection
     if "xn--" in host:
         add_finding(
             "Domain contains encoded international characters.",
             20
         )
 
-    # Hostname length
+    # 5. Hostname length
     if len(host) > 50:
         add_finding(
             "Hostname is unusually long.",
             15
         )
 
-    # Excessive subdomains
+    # 6. Excessive subdomains
     labels = host.split(".")
 
     if len(labels) > 4:
@@ -149,56 +152,60 @@ def analyze_url(url: str) -> dict:
             10
         )
 
-    # URL shortener
-    if host in URL_SHORTENERS:
+    # 7. URL shortener detection
+    if any(
+        host == shortener or host.endswith("." + shortener)
+        for shortener in URL_SHORTENERS
+    ):
         add_finding(
             "URL uses a shortening service.",
             15
         )
 
-    # Suspicious keywords
+    # 8. Suspicious keyword detection
     text_to_check = (
-        host + parsed.path + parsed.query
+        host + "/" + parsed.path + "?" + parsed.query
     ).lower()
 
     matches = sorted(
         keyword
         for keyword in SUSPICIOUS_KEYWORDS
-        if keyword in text_to_check
+        if re.search(
+            r"(^|[^a-z0-9])" + re.escape(keyword) + r"([^a-z0-9]|$)",
+            text_to_check
+        )
     )
 
     if matches:
         add_finding(
-            "Suspicious keywords detected: "
-            + ", ".join(matches),
+            "Suspicious keywords detected: " + ", ".join(matches),
             min(len(matches) * 5, 20)
         )
 
-    # Brand impersonation detection
+    # 9. Brand impersonation detection
+    hostname_labels = host.split(".")
+
     for brand, official_domain in BRAND_DOMAINS.items():
 
-        domain_labels = host.split(".")
-        brand_label = brand.lower()
+        brand_found = any(
+            brand in re.split(r"[-_]", label)
+            for label in hostname_labels
+        )
 
-        if brand_label in domain_labels:
+        is_official = (
+            host == official_domain
+            or host.endswith("." + official_domain)
+        )
 
-            is_official = (
-                host == official_domain
-                or host.endswith("." + official_domain)
+        if brand_found and not is_official:
+            add_finding(
+                f"{brand.title()} name appears in a "
+                "domain that is not its official domain.",
+                45
             )
-
-            if not is_official:
-                add_finding(
-                    f"{brand.title()} name appears in a "
-                    "domain that is not its official domain.",
-                    45
-                )
-
-            break
 
     # Final score
     score = min(score, 100)
-
     risk = get_risk_level(score)
 
     if not findings:
