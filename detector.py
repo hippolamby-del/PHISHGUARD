@@ -6,7 +6,8 @@ import re
 SUSPICIOUS_KEYWORDS = {
     "login", "signin", "verify", "verification",
     "account", "secure", "update", "password",
-    "payment", "wallet", "billing", "confirm"
+    "payment", "wallet", "billing", "confirm",
+    "reset", "authentication", "authorize"
 }
 
 URL_SHORTENERS = {
@@ -14,100 +15,153 @@ URL_SHORTENERS = {
     "cutt.ly", "is.gd", "rb.gy"
 }
 
+BRAND_DOMAINS = {
+    "paypal": "paypal.com",
+    "google": "google.com",
+    "microsoft": "microsoft.com",
+    "apple": "apple.com",
+    "amazon": "amazon.com",
+    "facebook": "facebook.com",
+    "instagram": "instagram.com"
+}
+
 
 def analyze_url(url: str) -> dict:
-    """Analyze a URL using simple defensive heuristics."""
+    """Analyze a URL using defensive heuristic indicators."""
 
     url = url.strip()
 
+    result = {
+        "score": 0,
+        "risk": "Low",
+        "host": "",
+        "findings": []
+    }
+
     if not url:
-        return {
+        result.update({
             "score": 100,
             "risk": "High",
-            "host": "",
             "findings": ["No URL was provided."]
-        }
+        })
+        return result
+
+    if len(url) > 2048:
+        result.update({
+            "score": 100,
+            "risk": "High",
+            "findings": ["URL exceeds the supported length."]
+        })
+        return result
 
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
         url = "https://" + url
 
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().rstrip(".")
+    try:
+        parsed = urlparse(url)
+
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise ValueError("Unsupported URL scheme.")
+
+        if not parsed.hostname:
+            raise ValueError("Missing hostname.")
+
+        host = parsed.hostname.lower().rstrip(".")
+        host = host.encode("idna").decode("ascii")
+
+        if not host or any(c.isspace() for c in host):
+            raise ValueError("Invalid hostname.")
+
+    except (ValueError, UnicodeError):
+        result.update({
+            "score": 100,
+            "risk": "High",
+            "findings": ["Invalid or unsupported URL."]
+        })
+        return result
+
+    result["host"] = host
+
     findings = []
     score = 0
 
-    if not host:
-        return {
-            "score": 100,
-            "risk": "High",
-            "host": "",
-            "findings": ["Invalid or unrecognized URL."]
-        }
+    def add_finding(message, points):
+        nonlocal score
+        findings.append(message)
+        score += points
 
-    # Detect raw IP addresses
+    # IP address detection
     try:
         ipaddress.ip_address(host)
-        findings.append("URL uses an IP address instead of a domain.")
-        score += 25
+        add_finding(
+            "URL uses an IP address instead of a domain.",
+            25
+        )
     except ValueError:
         pass
 
-    # Check HTTPS
+    # HTTPS check
     if parsed.scheme.lower() != "https":
-        findings.append("URL does not use HTTPS.")
-        score += 10
+        add_finding("URL does not use HTTPS.", 10)
 
-    # Detect deceptive user information in URLs
-    if parsed.username or parsed.password:
-        findings.append("URL contains misleading user information.")
-        score += 25
+    # User information in URL
+    if parsed.username is not None or parsed.password is not None:
+        add_finding(
+            "URL contains embedded user information.",
+            25
+        )
 
-    # Detect punycode domains
+    # Punycode detection
     if "xn--" in host:
-        findings.append("Domain contains encoded characters.")
-        score += 20
+        add_finding(
+            "Domain contains encoded international characters.",
+            20
+        )
 
-    # Detect unusually long hostnames
+    # Hostname length
     if len(host) > 50:
-        findings.append("Hostname is unusually long.")
-        score += 15
+        add_finding("Hostname is unusually long.", 15)
 
-    # Detect excessive subdomains
+    # Excessive subdomains
     if len(host.split(".")) > 4:
-        findings.append("Domain contains many subdomains.")
-        score += 10
+        add_finding("Domain contains many subdomains.", 10)
 
-    # Detect URL shorteners
+    # URL shortener
     if host in URL_SHORTENERS:
-        findings.append("URL uses a shortening service.")
-        score += 15
+        add_finding("URL uses a shortening service.", 15)
 
-    # Detect suspicious keywords
-    text_to_check = (host + parsed.path + parsed.query).lower()
+    # Suspicious keywords
+    text_to_check = (
+        host + parsed.path + parsed.query
+    ).lower()
 
-    matches = [
+    matches = sorted(
         keyword for keyword in SUSPICIOUS_KEYWORDS
         if keyword in text_to_check
-    ]
+    )
 
     if matches:
-        findings.append(
-            "Suspicious keywords detected: " + ", ".join(matches)
-        )
-        score += min(len(matches) * 5, 20)
-
-    # Detect PayPal impersonation indicators
-    if "paypal" in host:
-        official = (
-            host == "paypal.com"
-            or host.endswith(".paypal.com")
+        add_finding(
+            "Suspicious keywords detected: "
+            + ", ".join(matches),
+            min(len(matches) * 5, 20)
         )
 
-        if not official:
-            findings.append(
-                "PayPal name detected in a non-official domain."
+    # Brand impersonation indicators
+    for brand, official_domain in BRAND_DOMAINS.items():
+        if brand in host:
+            is_official = (
+                host == official_domain
+                or host.endswith("." + official_domain)
             )
-            score += 35
+
+            if not is_official:
+                add_finding(
+                    f"{brand.title()} name appears in a "
+                    "domain that is not its official domain.",
+                    35
+                )
+            break
 
     score = min(score, 100)
 
@@ -123,9 +177,10 @@ def analyze_url(url: str) -> dict:
             "No common warning signs detected by this basic analysis."
         )
 
-    return {
+    result.update({
         "score": score,
         "risk": risk,
-        "host": host,
         "findings": findings
-    }
+    })
+
+    return result
