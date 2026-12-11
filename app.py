@@ -67,7 +67,8 @@ def init_db():
             if column not in columns:
 
                 conn.execute(
-                    f"ALTER TABLE scans ADD COLUMN {column} {data_type}"
+                    f"ALTER TABLE scans ADD COLUMN "
+                    f"{column} {data_type}"
                 )
 
 
@@ -128,7 +129,12 @@ init_db()
 # RECOMMENDATIONS
 # ==================================================
 
-def get_recommendations(risk, findings, is_threat=None):
+def get_recommendations(
+    risk,
+    findings,
+    is_threat=None,
+    intel_status=None
+):
 
     recommendations = []
 
@@ -164,10 +170,24 @@ def get_recommendations(risk, findings, is_threat=None):
             "A low score does not guarantee website safety."
         ])
 
-    if is_threat is None:
+    if intel_status == "Unknown":
 
         recommendations.append(
-            "Threat intelligence verification was unavailable or skipped."
+            "OpenPhish data is outdated. "
+            "URL safety cannot be confirmed."
+        )
+
+    elif intel_status == "Error":
+
+        recommendations.append(
+            "Threat intelligence is unavailable. "
+            "Do not assume this URL is safe."
+        )
+
+    elif intel_status == "Not Checked":
+
+        recommendations.append(
+            "Threat intelligence verification was skipped."
         )
 
     return list(dict.fromkeys(recommendations))
@@ -264,6 +284,16 @@ if page == "Dashboard":
         for s in scans
     )
 
+    unknown = sum(
+        s["intel_status"] == "Unknown"
+        for s in scans
+    )
+
+    unavailable = sum(
+        s["intel_status"] == "Error"
+        for s in scans
+    )
+
     st.markdown("### Security Overview")
 
     c1, c2, c3, c4 = st.columns(4)
@@ -277,17 +307,12 @@ if page == "Dashboard":
 
     st.subheader("Threat Intelligence Overview")
 
-    c1, c2 = st.columns(2)
+    c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric(
-        "Known Threat Matches",
-        detected
-    )
-
-    c2.metric(
-        "Stored Scan Records",
-        total
-    )
+    c1.metric("Known Threat Matches", detected)
+    c2.metric("Outdated Feed Results", unknown)
+    c3.metric("Unavailable Checks", unavailable)
+    c4.metric("Stored Scan Records", total)
 
     st.markdown("---")
 
@@ -377,8 +402,6 @@ elif page == "URL Scanner":
 
                 result = analyze_url(url)
 
-                # Preserve original detector results
-
                 original_result = {
                     "score": result["score"],
                     "risk": result["risk"],
@@ -392,7 +415,10 @@ elif page == "URL Scanner":
                     "status": "Not Checked",
                     "is_threat": None,
                     "threats": [],
-                    "message": "OpenPhish check was not enabled."
+                    "message": "OpenPhish check was not enabled.",
+                    "feed_count": 0,
+                    "last_update": None,
+                    "is_stale": True
                 }
 
                 if check_openphish:
@@ -411,7 +437,8 @@ elif page == "URL Scanner":
                     result["risk"] = "High"
 
                     finding = (
-                        "OpenPhish confirmed this URL as a known phishing threat."
+                        "OpenPhish confirmed this URL "
+                        "as a known phishing threat."
                     )
 
                     if finding not in result["findings"]:
@@ -527,16 +554,30 @@ elif page == "URL Scanner":
                 "Known phishing URL detected by OpenPhish!"
             )
 
-        elif intel["is_threat"] is False:
+        elif intel["status"] == "No Threat Found":
 
             st.success(
                 "URL not found in the current OpenPhish feed."
             )
 
-        else:
+        elif intel["status"] == "Unknown":
 
             st.warning(
-                "Threat intelligence check unavailable or skipped."
+                "OpenPhish cache is outdated. "
+                "URL safety cannot be confirmed."
+            )
+
+        elif intel["status"] == "Error":
+
+            st.error(
+                "Threat intelligence unavailable. "
+                "URL safety cannot be confirmed."
+            )
+
+        else:
+
+            st.info(
+                "Threat intelligence check was not performed."
             )
 
         if intel["threats"]:
@@ -545,6 +586,16 @@ elif page == "URL Scanner":
                 "**Threat Types:**",
                 ", ".join(intel["threats"])
             )
+
+        st.write(
+            "**Feed Count:**",
+            intel.get("feed_count", 0)
+        )
+
+        st.write(
+            "**Last Update:**",
+            intel.get("last_update") or "Unavailable"
+        )
 
         # SECURITY FINDINGS
 
@@ -575,7 +626,8 @@ elif page == "URL Scanner":
         recommendations = get_recommendations(
             result["risk"],
             result["findings"],
-            intel["is_threat"]
+            intel["is_threat"],
+            intel["status"]
         )
 
         for recommendation in recommendations:
@@ -652,13 +704,28 @@ elif page == "Scan History":
         for s in scans:
 
             if s["is_threat"] == 1:
+
                 threat_status = "Yes"
 
+            elif s["intel_status"] == "Unknown":
+
+                threat_status = "Unknown - Stale Feed"
+
+            elif s["intel_status"] == "Error":
+
+                threat_status = "Unavailable"
+
+            elif s["intel_status"] == "Not Checked":
+
+                threat_status = "Not Checked"
+
             elif s["is_threat"] == 0:
+
                 threat_status = "No"
 
             else:
-                threat_status = "Not Checked"
+
+                threat_status = "Unknown"
 
             history.append({
                 "ID": s["id"],
