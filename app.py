@@ -48,8 +48,6 @@ def init_db():
             )
         """)
 
-        # Upgrade existing database safely
-
         columns = {
             row[1]
             for row in conn.execute(
@@ -165,6 +163,12 @@ def get_recommendations(risk, findings, is_threat=None):
             "Still verify the website address.",
             "A low score does not guarantee website safety."
         ])
+
+    if is_threat is None:
+
+        recommendations.append(
+            "Threat intelligence verification was unavailable or skipped."
+        )
 
     return list(dict.fromkeys(recommendations))
 
@@ -373,6 +377,15 @@ elif page == "URL Scanner":
 
                 result = analyze_url(url)
 
+                # Preserve original detector results
+
+                original_result = {
+                    "score": result["score"],
+                    "risk": result["risk"],
+                    "host": result["host"],
+                    "findings": result["findings"].copy()
+                }
+
                 # Layer 2: Threat Intelligence
 
                 intel_result = {
@@ -390,7 +403,21 @@ elif page == "URL Scanner":
 
                         intel_result = check_url_reputation(url)
 
-                # Save both results
+                # Layer 3: Risk Integration
+
+                if intel_result["is_threat"] is True:
+
+                    result["score"] = 100
+                    result["risk"] = "High"
+
+                    finding = (
+                        "OpenPhish confirmed this URL as a known phishing threat."
+                    )
+
+                    if finding not in result["findings"]:
+                        result["findings"].append(finding)
+
+                # Save final results
 
                 save_scan(
                     url,
@@ -403,6 +430,7 @@ elif page == "URL Scanner":
                 st.session_state["last_result"] = {
                     "url": url,
                     "result": result,
+                    "original_result": original_result,
                     "intel": intel_result,
                     "scanned_at": datetime.now().strftime(
                         "%Y-%m-%d %H:%M:%S"
@@ -412,7 +440,6 @@ elif page == "URL Scanner":
             except Exception as error:
 
                 st.error("Analysis failed.")
-
                 st.exception(error)
 
     # DISPLAY RESULTS
@@ -422,17 +449,17 @@ elif page == "URL Scanner":
         report = st.session_state["last_result"]
 
         result = report["result"]
-
+        original = report["original_result"]
         intel = report["intel"]
 
         st.markdown("---")
 
-        st.subheader("📊 Analysis Results")
+        st.subheader("📊 Final Analysis Results")
 
         c1, c2, c3 = st.columns(3)
 
         c1.metric(
-            "Risk Score",
+            "Final Risk Score",
             f'{result["score"]}/100'
         )
 
@@ -446,8 +473,6 @@ elif page == "URL Scanner":
             result["host"]
         )
 
-        # Risk Classification
-
         if result["risk"] == "High":
 
             st.error("HIGH RISK")
@@ -459,6 +484,24 @@ elif page == "URL Scanner":
         else:
 
             st.success("LOW RISK")
+
+        # ORIGINAL ANALYSIS
+
+        st.markdown("---")
+
+        st.subheader("Original Detector Analysis")
+
+        c1, c2 = st.columns(2)
+
+        c1.metric(
+            "Original Score",
+            f'{original["score"]}/100'
+        )
+
+        c2.metric(
+            "Original Risk",
+            original["risk"]
+        )
 
         # OPENPHISH
 
@@ -481,7 +524,7 @@ elif page == "URL Scanner":
         if intel["is_threat"] is True:
 
             st.error(
-                "Known phishing URL detected!"
+                "Known phishing URL detected by OpenPhish!"
             )
 
         elif intel["is_threat"] is False:
@@ -537,10 +580,7 @@ elif page == "URL Scanner":
 
         for recommendation in recommendations:
 
-            st.write(
-                "•",
-                recommendation
-            )
+            st.write("•", recommendation)
 
         # DETAILED REPORT
 
@@ -556,9 +596,15 @@ elif page == "URL Scanner":
             "scan_time": report["scanned_at"],
             "url": report["url"],
             "domain": result["host"],
-            "risk_score": result["score"],
-            "risk_level": result["risk"],
-            "security_findings": result["findings"],
+
+            "original_analysis": original,
+
+            "final_analysis": {
+                "risk_score": result["score"],
+                "risk_level": result["risk"],
+                "security_findings": result["findings"]
+            },
+
             "threat_intelligence": intel,
             "recommendations": recommendations
         }
@@ -651,7 +697,6 @@ elif page == "Scan History":
         )
 
         writer.writeheader()
-
         writer.writerows(history)
 
         st.download_button(
