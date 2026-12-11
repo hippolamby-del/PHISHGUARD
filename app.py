@@ -2,6 +2,8 @@
 import streamlit as st
 import sqlite3
 import json
+import csv
+import io
 from datetime import datetime
 from detector import analyze_url
 
@@ -14,7 +16,8 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Database setup
+# ---------------- DATABASE ----------------
+
 def init_db():
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("""
@@ -28,6 +31,7 @@ def init_db():
                 scanned_at TEXT
             )
         """)
+
 
 def save_scan(url, result):
     with sqlite3.connect(DB_PATH) as conn:
@@ -44,6 +48,7 @@ def save_scan(url, result):
             datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         ))
 
+
 def get_scans():
     with sqlite3.connect(DB_PATH) as conn:
         conn.row_factory = sqlite3.Row
@@ -52,9 +57,38 @@ def get_scans():
         ).fetchall()
         return [dict(row) for row in rows]
 
+
 init_db()
 
-# Custom design
+# ---------------- RECOMMENDATIONS ----------------
+
+def get_recommendations(risk, findings):
+
+    if risk == "High":
+        return [
+            "Do not enter passwords or personal information.",
+            "Avoid downloading files from this URL.",
+            "Verify the website through its official domain.",
+            "Do not trust links received from unknown sources."
+        ]
+
+    if risk == "Medium":
+        return [
+            "Check the website domain carefully.",
+            "Verify the URL before entering personal information.",
+            "Avoid opening unexpected links.",
+            "Use the official website when possible."
+        ]
+
+    return [
+        "No common warning signs were detected.",
+        "Still verify the website address.",
+        "A low score does not guarantee website safety."
+    ]
+
+
+# ---------------- DESIGN ----------------
+
 st.markdown("""
 <style>
 .stApp {
@@ -83,7 +117,9 @@ div[data-testid="stMetric"] {
 </style>
 """, unsafe_allow_html=True)
 
-# Sidebar
+
+# ---------------- SIDEBAR ----------------
+
 st.sidebar.title("🛡️ PHISHGUARD")
 st.sidebar.caption("Security Intelligence Platform")
 
@@ -98,12 +134,13 @@ page = st.sidebar.radio(
 )
 
 st.sidebar.markdown("---")
-st.sidebar.caption("PHISHGUARD V2 | Defensive Security")
+st.sidebar.caption("PHISHGUARD V3 | Defensive Security")
 
-# Load history
 scans = get_scans()
 
-# Dashboard
+
+# ---------------- DASHBOARD ----------------
+
 if page == "Dashboard":
 
     st.title("🛡️ Security Dashboard")
@@ -126,14 +163,16 @@ if page == "Dashboard":
     st.markdown("---")
     st.subheader("Risk Distribution")
 
-    if total > 0:
+    if total:
         st.bar_chart({
-            "Low": [low],
-            "Medium": [medium],
-            "High": [high]
+            "Scans": {
+                "Low": low,
+                "Medium": medium,
+                "High": high
+            }
         })
     else:
-        st.info("No scans recorded yet. Start by analyzing a URL.")
+        st.info("No scans recorded yet.")
 
     st.markdown("---")
     st.subheader("Recent Scans")
@@ -148,11 +187,14 @@ if page == "Dashboard":
             }
             for s in scans[:5]
         ]
+
         st.dataframe(recent, use_container_width=True)
     else:
         st.info("Your scan history will appear here.")
 
-# URL Scanner
+
+# ---------------- URL SCANNER ----------------
+
 elif page == "URL Scanner":
 
     st.title("🔍 URL Scanner")
@@ -174,52 +216,106 @@ elif page == "URL Scanner":
 
                 save_scan(url, result)
 
-                st.markdown("---")
-                st.subheader("Analysis Results")
+                st.session_state["last_result"] = {
+                    "url": url,
+                    "result": result,
+                    "scanned_at": datetime.now().strftime(
+                        "%Y-%m-%d %H:%M:%S"
+                    )
+                }
 
-                c1, c2 = st.columns(2)
+            except Exception as error:
+                st.error("Analysis failed.")
+                st.exception(error)
 
-                c1.metric(
-                    "Risk Score",
-                    f'{result["score"]}/100'
-                )
+    # Display latest result
+    if "last_result" in st.session_state:
 
-                c2.metric(
-                    "Risk Classification",
-                    result["risk"]
-                )
+        report = st.session_state["last_result"]
+        result = report["result"]
 
-                if result["risk"] == "High":
-                    st.error("HIGH RISK")
-                elif result["risk"] == "Medium":
-                    st.warning("MEDIUM RISK")
-                else:
-                    st.success("LOW RISK")
+        st.markdown("---")
+        st.subheader("Analysis Results")
 
-                st.write("**Domain:**", result["host"])
+        c1, c2, c3 = st.columns(3)
 
-                st.subheader("Security Findings")
+        c1.metric("Risk Score", f'{result["score"]}/100')
+        c2.metric("Risk Classification", result["risk"])
+        c3.metric("Domain", result["host"])
 
-                for finding in result["findings"]:
-                    st.write("⚠️", finding)
+        if result["risk"] == "High":
+            st.error("HIGH RISK")
+        elif result["risk"] == "Medium":
+            st.warning("MEDIUM RISK")
+        else:
+            st.success("LOW RISK")
 
-                st.success("Scan saved to history.")
+        # Security findings
+        st.markdown("---")
+        st.subheader("🔎 Security Findings")
 
-                st.caption(
-                    "Experimental heuristic analysis. "
-                    "A low score does not guarantee website safety."
-                )
+        for finding in result["findings"]:
+            st.warning(finding)
 
-            except Exception:
-                st.error("Analysis failed. Please check the URL.")
+        # Recommendations
+        st.markdown("---")
+        st.subheader("🛡️ Security Recommendations")
 
-# Scan History
+        recommendations = get_recommendations(
+            result["risk"],
+            result["findings"]
+        )
+
+        for recommendation in recommendations:
+            st.write("•", recommendation)
+
+        # Detailed report
+        st.markdown("---")
+        st.subheader("📄 Detailed Scan Report")
+
+        detailed_report = {
+            "project": "PHISHGUARD",
+            "scan_time": report["scanned_at"],
+            "url": report["url"],
+            "domain": result["host"],
+            "risk_score": result["score"],
+            "risk_level": result["risk"],
+            "security_findings": result["findings"],
+            "recommendations": recommendations
+        }
+
+        with st.expander("View full report"):
+            st.json(detailed_report)
+
+        report_json = json.dumps(
+            detailed_report,
+            indent=4,
+            ensure_ascii=False
+        )
+
+        st.download_button(
+            "Download Detailed Report (JSON)",
+            data=report_json,
+            file_name="phishguard_report.json",
+            mime="application/json",
+            use_container_width=True
+        )
+
+        st.caption(
+            "Experimental heuristic analysis. "
+            "A low score does not guarantee website safety."
+        )
+
+
+# ---------------- SCAN HISTORY ----------------
+
 elif page == "Scan History":
 
     st.title("📋 Scan History")
     st.caption("Previously analyzed URLs")
 
     if scans:
+
         history = [
             {
                 "ID": s["id"],
@@ -234,15 +330,34 @@ elif page == "Scan History":
 
         st.dataframe(history, use_container_width=True)
 
-        st.download_button(
-            "Download Scan History (CSV)",
-            data=__import__("csv").DictWriter,
-            disabled=True
+        # CSV Export
+        output = io.StringIO()
+
+        writer = csv.DictWriter(
+            output,
+            fieldnames=[
+                "ID", "URL", "Domain",
+                "Score", "Risk", "Date"
+            ]
         )
+
+        writer.writeheader()
+        writer.writerows(history)
+
+        st.download_button(
+            "📥 Download Scan History (CSV)",
+            data=output.getvalue(),
+            file_name="phishguard_history.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
+
     else:
         st.info("No scan history available yet.")
 
-# About
+
+# ---------------- ABOUT ----------------
+
 elif page == "About":
 
     st.title("About PHISHGUARD")
@@ -252,11 +367,21 @@ elif page == "About":
     designed to identify suspicious URL indicators.
 
     **Technology Stack**
+
     - Python
     - Streamlit
     - SQLite
     - Rule-Based URL Analysis
     - Git and GitHub
+
+    **Main Features**
+
+    - URL Risk Analysis
+    - Suspicious Domain Detection
+    - Security Findings
+    - Scan History
+    - JSON Report Export
+    - CSV History Export
     """)
 
     st.info(
