@@ -1,3 +1,6 @@
+Note: This repository contains the core prototype. The full working version is maintained locally and available for live demonstration
+
+
 🛡️ PHISHGUARD
 
 Intelligent Phishing Detection & URL Risk Analysis
